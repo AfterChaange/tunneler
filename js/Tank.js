@@ -39,8 +39,8 @@ export class Tank {
 
       const isDigging = world.hasDirtInCircle(this.x + dx * 4, this.y + dy * 4, this.radius + 3);
 
-      const speed = isDigging ? 68 : 122;
-      const energyFactor = this.energy > 0 ? 1.0 : 0.35;
+      const speed = isDigging ? 75 : 125;
+      const energyFactor = this.energy > 0 ? 1.0 : 0.40;
       const moveDist = speed * energyFactor * dt;
 
       const canStand = (nx, ny) =>
@@ -97,17 +97,17 @@ export class Tank {
       const dug = dugBody + dugFront;
 
       if (dug > 0) {
-        this.energy = Math.max(0, this.energy - dug * 0.065);
+        this.energy = Math.max(0, this.energy - dug * 0.052);
         if (onDig) {
           onDig(this.x + dx * this.radius, this.y + dy * this.radius, dug);
         }
       } else if (moved) {
-        this.energy = Math.max(0, this.energy - 1.0 * dt);
+        this.energy = Math.max(0, this.energy - 0.8 * dt);
       }
     } else {
       this.vx = 0;
       this.vy = 0;
-      this.energy = Math.max(0, this.energy - 0.3 * dt);
+      this.energy = Math.max(0, this.energy - 0.22 * dt);
     }
 
     // Dobíjení ve vlastní základně
@@ -115,13 +115,13 @@ export class Tank {
     const r = Math.floor(this.y / TILE);
     if (world.getCell(c, r) === CELL.BASE_FLOOR && world.getOwner(c, r) === this.id) {
       this.inOwnBase = true;
-      this.energy = Math.min(this.maxEnergy, this.energy + 30 * dt);
-      this.shield = Math.min(this.maxShield, this.shield + 18 * dt);
+      this.energy = Math.min(this.maxEnergy, this.energy + 35 * dt);
+      this.shield = Math.min(this.maxShield, this.shield + 22 * dt);
     } else {
       this.inOwnBase = false;
       // Při úplném vybití energie mimo základnu pomalu slábnou štíty
       if (this.energy <= 0) {
-        this.takeDamage(3.5 * dt);
+        this.takeDamage(2.2 * dt);
       }
     }
   }
@@ -137,10 +137,10 @@ export class Tank {
   }
 
   shoot(onShootSound) {
-    if (!this.alive || this.fireCooldown > 0 || this.energy < 2.5) return null;
+    if (!this.alive || this.fireCooldown > 0 || this.energy < 2.0) return null;
 
-    this.energy -= 2.2;
-    this.fireCooldown = 0.28;
+    this.energy -= 1.8;
+    this.fireCooldown = 0.27;
     if (onShootSound) onShootSound();
 
     const v = DIR_VECTORS[this.dir];

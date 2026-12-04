@@ -45,7 +45,7 @@ export class WorldMap {
       return false;
     };
 
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 48; i++) {
       const rc = 14 + Math.floor(Math.random() * (COLS - 28));
       const rr = 14 + Math.floor(Math.random() * (ROWS - 28));
       const rad = 2 + Math.floor(Math.random() * 4);
@@ -266,7 +266,11 @@ export class WorldMap {
 
     if (sc === gc && sr === gr) return [{ x: goalX, y: goalY }];
 
-    const costCache = new Float32Array(mCols * mRows).fill(-1);
+    const size = mCols * mRows;
+    const costCache = new Float32Array(size).fill(-1);
+    const passX = new Float32Array(size);
+    const passY = new Float32Array(size);
+
     const cellCost = (mc, mr) => {
       const idx = mr * mCols + mc;
       if (costCache[idx] >= 0) return costCache[idx];
@@ -274,18 +278,29 @@ export class WorldMap {
       const wx = (mc * STEP + STEP * 0.5) * TILE;
       const wy = (mr * STEP + STEP * 0.5) * TILE;
 
-      // Ověřit, zda tank (poloměr ~9 px) projede tímto makro-polem
-      const passable =
-        !this.isBlocked(wx, wy, 8.5) ||
-        !this.isBlocked(wx - TILE, wy, 8.5) ||
-        !this.isBlocked(wx + TILE, wy, 8.5) ||
-        !this.isBlocked(wx, wy - TILE, 8.5) ||
-        !this.isBlocked(wx, wy + TILE, 8.5);
+      // Najít průjezdný bod uvnitř makro-pole pro tank (poloměr 9 px)
+      const candidates = [
+        [wx, wy],
+        [wx - TILE, wy],
+        [wx + TILE, wy],
+        [wx, wy - TILE],
+        [wx, wy + TILE]
+      ];
+      let chosen = null;
+      for (const pt of candidates) {
+        if (!this.isBlocked(pt[0], pt[1], 9)) {
+          chosen = pt;
+          break;
+        }
+      }
 
-      if (!passable) {
+      if (!chosen) {
         costCache[idx] = Infinity;
         return Infinity;
       }
+
+      passX[idx] = chosen[0];
+      passY[idx] = chosen[1];
 
       let dirt = 0;
       for (let dr = 0; dr < STEP; dr++) {
@@ -299,7 +314,6 @@ export class WorldMap {
       return c;
     };
 
-    const size = mCols * mRows;
     const gScore = new Float32Array(size).fill(Infinity);
     const fScore = new Float32Array(size).fill(Infinity);
     const cameFrom = new Int32Array(size).fill(-1);
@@ -307,6 +321,10 @@ export class WorldMap {
 
     const startIdx = sr * mCols + sc;
     const goalIdx = gr * mCols + gc;
+    passX[startIdx] = startX;
+    passY[startIdx] = startY;
+    passX[goalIdx] = goalX;
+    passY[goalIdx] = goalY;
     gScore[startIdx] = 0;
     fScore[startIdx] = Math.hypot(gc - sc, gr - sr);
 
@@ -360,6 +378,19 @@ export class WorldMap {
         const cost = (nc === gc && nr === gr) ? 1 : cellCost(nc, nr);
         if (!isFinite(cost)) continue;
 
+        // Ověřit, že tank skutečně projede mezi středem aktuálního a cílového makro-pole (nepřeskočí zeď)
+        const ax = passX[current] || (cc * STEP + STEP * 0.5) * TILE;
+        const ay = passY[current] || (cr * STEP + STEP * 0.5) * TILE;
+        const bx = passX[nIdx] || (nc * STEP + STEP * 0.5) * TILE;
+        const by = passY[nIdx] || (nr * STEP + STEP * 0.5) * TILE;
+        if (
+          this.isBlocked((ax + bx) * 0.5, (ay + by) * 0.5, 9) ||
+          this.isBlocked(ax + (bx - ax) * 0.33, ay + (by - ay) * 0.33, 9) ||
+          this.isBlocked(ax + (bx - ax) * 0.67, ay + (by - ay) * 0.67, 9)
+        ) {
+          continue;
+        }
+
         const tentativeG = gScore[current] + cost * distMult;
         if (tentativeG < gScore[nIdx]) {
           cameFrom[nIdx] = current;
@@ -375,10 +406,9 @@ export class WorldMap {
     while (curr !== -1 && curr !== startIdx) {
       const pc = curr % mCols;
       const pr = Math.floor(curr / mCols);
-      path.push({
-        x: (pc * STEP + STEP * 0.5) * TILE,
-        y: (pr * STEP + STEP * 0.5) * TILE
-      });
+      const px = passX[curr] || (pc * STEP + STEP * 0.5) * TILE;
+      const py = passY[curr] || (pr * STEP + STEP * 0.5) * TILE;
+      path.push({ x: px, y: py });
       curr = cameFrom[curr];
     }
     path.reverse();

@@ -17,7 +17,7 @@ export class Game {
 
     this.state = 'MENU';
     this.mode = '1v1';
-    this.difficulty = 'veteran';
+    this.difficulty = 'normal';
     this.fogEnabled = true;
 
     this.tanks = [];
@@ -76,7 +76,7 @@ export class Game {
 
     document.getElementById('btn-diff').addEventListener('click', (e) => {
       e.currentTarget.blur();
-      const order = ['normal', 'veteran', 'ace'];
+      const order = ['easy', 'normal', 'veteran', 'ace'];
       const next = order[(order.indexOf(this.difficulty) + 1) % order.length];
       this.setDifficulty(next);
     });
@@ -178,20 +178,23 @@ export class Game {
   start(mode) {
     this.sound.init();
     this.mode = mode;
+    this.keys = {};
     this.projectiles = [];
     this.particles = [];
     this.sonarPulses = [];
+    this.sonarBlips = [];
     this.tanks = [];
     this.aiControllers = [];
+    this.digSoundTimer = 0;
 
     const bases = [
-      { id: 0, name: 'Hráč', color: '#4ade80', c: 28, r: 28 },
-      { id: 1, name: 'Rudý baron', color: '#f87171', c: COLS - 29, r: ROWS - 29 }
+      { id: 0, name: 'Hráč', color: '#4ade80', c: 26, r: 26 },
+      { id: 1, name: 'Rudý baron', color: '#f87171', c: COLS - 26, r: ROWS - 26 }
     ];
 
     if (mode === '1v3') {
-      bases.push({ id: 2, name: 'Modrý duch', color: '#60a5fa', c: COLS - 29, r: 28 });
-      bases.push({ id: 3, name: 'Žlutý škorpion', color: '#facc15', c: 28, r: ROWS - 29 });
+      bases.push({ id: 2, name: 'Modrý duch', color: '#60a5fa', c: COLS - 26, r: 26 });
+      bases.push({ id: 3, name: 'Žlutý škorpion', color: '#facc15', c: 26, r: ROWS - 26 });
     }
 
     this.world.generate(bases);
@@ -205,20 +208,41 @@ export class Game {
       this.aiControllers.push(new AIController(enemy, i - 1));
     }
 
+    this.updateCamera(player);
+    this.updateUI();
     this.state = 'PLAYING';
+    this.lastTime = performance.now();
+
+    const resumeBtn = document.getElementById('btn-resume');
+    if (resumeBtn) resumeBtn.style.display = 'none';
     document.getElementById('overlay').style.display = 'none';
     document.getElementById('mode-label').textContent = `${mode === '1v1' ? '1 vs 1' : '1 vs 3'} (${AI_DIFFICULTIES[this.difficulty].label})`;
   }
 
+  updateCamera(player) {
+    if (!player) return;
+    if (WORLD_W <= this.canvas.width) {
+      this.camera.x = -(this.canvas.width - WORLD_W) / 2;
+    } else {
+      this.camera.x = Math.max(0, Math.min(WORLD_W - this.canvas.width, player.x - this.canvas.width / 2));
+    }
+
+    if (WORLD_H <= this.canvas.height) {
+      this.camera.y = -(this.canvas.height - WORLD_H) / 2;
+    } else {
+      this.camera.y = Math.max(0, Math.min(WORLD_H - this.canvas.height, player.y - this.canvas.height / 2));
+    }
+  }
+
   triggerSonar() {
     const player = this.tanks[0];
-    if (!player || !player.alive || player.energy < 6) return;
+    if (!player || !player.alive || player.energy < 5) return;
 
-    player.energy -= 5;
+    player.energy -= 4;
     this.sound.play('sonar');
-    this.sonarPulses.push({ x: player.x, y: player.y, r: 10, maxR: 520, life: 1.5 });
+    this.sonarPulses.push({ x: player.x, y: player.y, r: 10, maxR: 610, life: 1.75, maxLife: 1.75, detected: new Set() });
 
-    this.aiControllers.forEach(ai => ai.hearNoise(player.x, player.y, 460));
+    this.aiControllers.forEach(ai => ai.hearNoise(player.x, player.y, 420));
   }
 
   spawnParticles(x, y, color, count = 12) {
@@ -241,6 +265,8 @@ export class Game {
     if (this.state !== 'PLAYING') return;
 
     const player = this.tanks[0];
+    if (this.digSoundTimer > 0) this.digSoundTimer -= dt;
+
     this.tanks.forEach(t => {
       if (t.fireCooldown > 0) t.fireCooldown -= dt;
     });
@@ -254,7 +280,22 @@ export class Game {
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) dx -= 1;
       if (this.keys['KeyD'] || this.keys['ArrowRight']) dx += 1;
 
-      player.move(dx, dy, dt, this.world, this.tanks, () => this.sound.play('dig'));
+      const playerAliveBeforeMove = player.alive;
+      player.move(dx, dy, dt, this.world, this.tanks, (digX, digY, dugCount) => {
+        if (this.digSoundTimer <= 0) {
+          this.sound.play('dig');
+          this.digSoundTimer = 0.08;
+        }
+        this.spawnParticles(digX, digY, '#8b5a2b', Math.min(6, 2 + dugCount));
+        this.aiControllers.forEach(ai => ai.hearNoise(player.x, player.y, 175));
+      });
+      if (playerAliveBeforeMove && !player.alive) {
+        this.sound.play('explode');
+        this.spawnParticles(player.x, player.y, player.color, 45);
+        this.world.digCircle(player.x, player.y, TILE * 5);
+      }
+
+      this.world.revealMinimap(player.x, player.y, 190);
 
       if (this.keys['Space']) {
         const proj = player.shoot(() => this.sound.play('shoot'));
@@ -267,12 +308,25 @@ export class Game {
 
     // Aktualizace AI
     this.aiControllers.forEach(ai => {
-      ai.update(dt, player, this.world, this.tanks, this.projectiles, this.difficulty, (proj) => {
-        this.projectiles.push(proj);
-        if (Math.hypot(proj.x - player.x, proj.y - player.y) < 420) {
-          this.sound.play('shoot');
+      ai.update(
+        dt,
+        player,
+        this.world,
+        this.tanks,
+        this.projectiles,
+        this.difficulty,
+        (proj) => {
+          this.projectiles.push(proj);
+          if (Math.hypot(proj.x - player.x, proj.y - player.y) < 420) {
+            this.sound.play('shoot');
+          }
+        },
+        (digX, digY) => {
+          if (!this.fogEnabled || Math.hypot(digX - player.x, digY - player.y) < 200) {
+            this.spawnParticles(digX, digY, '#8b5a2b', 2);
+          }
         }
-      });
+      );
     });
 
     // Aktualizace střel
@@ -289,7 +343,9 @@ export class Game {
             const ai = this.aiControllers.find(a => a.tank.id === hitTank.id);
             if (ai) ai.hearNoise(player.x, player.y, 600);
           }
-          const destroyed = hitTank.takeDamage(22);
+          const diff = AI_DIFFICULTIES[this.difficulty] || AI_DIFFICULTIES.normal;
+          const dmg = proj.ownerId === 0 ? diff.playerDamage : diff.aiDamage;
+          const destroyed = hitTank.takeDamage(dmg);
           if (destroyed) {
             this.sound.play('explode');
             this.spawnParticles(hitTank.x, hitTank.y, hitTank.color, 45);
@@ -312,16 +368,36 @@ export class Game {
 
     for (let i = this.sonarPulses.length - 1; i >= 0; i--) {
       const sp = this.sonarPulses[i];
-      sp.r += 340 * dt;
+      const prevR = sp.r;
+      sp.r += 350 * dt;
       sp.life -= dt;
-      if (sp.life <= 0) this.sonarPulses.splice(i, 1);
+
+      // Detekce nepřátel při průchodu sonarové vlny
+      this.tanks.slice(1).forEach(enemy => {
+        if (!enemy.alive || sp.detected.has(enemy.id)) return;
+        const d = Math.hypot(enemy.x - sp.x, enemy.y - sp.y);
+        if (d >= prevR - 15 && d <= sp.r + 15) {
+          sp.detected.add(enemy.id);
+          this.sonarBlips.push({
+            x: enemy.x,
+            y: enemy.y,
+            color: enemy.color,
+            life: 3.0,
+            maxLife: 3.0
+          });
+        }
+      });
+
+      if (sp.life <= 0 || sp.r >= sp.maxR) this.sonarPulses.splice(i, 1);
+    }
+
+    for (let i = this.sonarBlips.length - 1; i >= 0; i--) {
+      this.sonarBlips[i].life -= dt;
+      if (this.sonarBlips[i].life <= 0) this.sonarBlips.splice(i, 1);
     }
 
     // Kamera
-    if (player) {
-      this.camera.x = Math.max(0, Math.min(WORLD_W - this.canvas.width, player.x - this.canvas.width / 2));
-      this.camera.y = Math.max(0, Math.min(WORLD_H - this.canvas.height, player.y - this.canvas.height / 2));
-    }
+    this.updateCamera(player);
 
     // UI & konec hry
     this.updateUI();
@@ -336,10 +412,23 @@ export class Game {
   updateUI() {
     const player = this.tanks[0];
     if (!player) return;
-    document.getElementById('p-energy').style.width = `${player.energy}%`;
-    document.getElementById('p-energy-txt').textContent = `${Math.ceil(player.energy)}%`;
-    document.getElementById('p-shield').style.width = `${player.shield}%`;
-    document.getElementById('p-shield-txt').textContent = `${Math.ceil(player.shield)}%`;
+
+    const eBar = document.getElementById('p-energy');
+    const eTxt = document.getElementById('p-energy-txt');
+    const sBar = document.getElementById('p-shield');
+    const sTxt = document.getElementById('p-shield-txt');
+
+    eBar.style.width = `${Math.max(0, player.energy)}%`;
+    eTxt.textContent = `${Math.ceil(player.energy)}%`;
+    sBar.style.width = `${Math.max(0, player.shield)}%`;
+    sTxt.textContent = `${Math.ceil(player.shield)}%`;
+
+    const lowEnergy = player.energy < 25;
+    const lowShield = player.shield < 25;
+    eBar.style.background = lowEnergy ? '#ef4444' : '#facc15';
+    eTxt.classList.toggle('low-warning', lowEnergy);
+    sBar.style.background = lowShield ? '#ef4444' : '#38bdf8';
+    sTxt.classList.toggle('low-warning', lowShield);
 
     const enemiesAlive = this.tanks.slice(1).filter(t => t.alive).length;
     document.getElementById('enemies-left').textContent = `Nepřátelé: ${enemiesAlive}`;
@@ -347,8 +436,12 @@ export class Game {
 
   endGame(victory) {
     this.state = 'GAMEOVER';
+    this.keys = {};
     const title = document.getElementById('ov-title');
     const desc = document.getElementById('ov-desc');
+    const resumeBtn = document.getElementById('btn-resume');
+    if (resumeBtn) resumeBtn.style.display = 'none';
+
     if (victory) {
       title.textContent = 'VÍTĚZSTVÍ!';
       title.style.color = '#4ade80';
@@ -356,7 +449,7 @@ export class Game {
     } else {
       title.textContent = 'ZNIČEN!';
       title.style.color = '#f87171';
-      desc.textContent = 'Tvůj tank byl vyřazen z boje. Hlídej si štíty, kryj se v tunelech a dobíjej se včas v základně.';
+      desc.textContent = 'Tvůj tank byl vyřazen z boje. Hlídej si energii i štíty, kryj se v tunelech a dobíjej se včas v zelené základně.';
     }
     document.getElementById('overlay').style.display = 'flex';
   }
@@ -369,8 +462,11 @@ export class Game {
 
     if (this.state === 'MENU') return;
 
+    const camX = Math.floor(this.camera.x);
+    const camY = Math.floor(this.camera.y);
+
     this.ctx.save();
-    this.ctx.translate(-Math.floor(this.camera.x), -Math.floor(this.camera.y));
+    this.ctx.translate(-camX, -camY);
 
     // 1. Mapa
     this.ctx.drawImage(this.world.canvas, 0, 0);
@@ -380,13 +476,15 @@ export class Game {
     this.ctx.textAlign = 'center';
     this.tanks.forEach(t => {
       this.ctx.fillStyle = t.color;
-      this.ctx.globalAlpha = 0.65;
-      this.ctx.fillText(t.isPlayer ? 'TVÁ ZÁKLADNA' : t.name.toUpperCase(), (t.baseC + 0.5) * TILE, (t.baseR - 7) * TILE);
+      this.ctx.globalAlpha = 0.72;
+      this.ctx.fillText(t.isPlayer ? 'TVÁ ZÁKLADNA' : t.name.toUpperCase(), (t.baseC + 0.5) * TILE, (t.baseR - 9.5) * TILE);
       this.ctx.globalAlpha = 1.0;
     });
 
     // 3. Tanky
-    this.tanks[0].draw(this.ctx);
+    if (this.tanks[0]) {
+      this.tanks[0].draw(this.ctx);
+    }
     this.aiControllers.forEach(ai => {
       ai.tank.draw(this.ctx, !this.fogEnabled, ai.getStateLabel());
     });
@@ -401,61 +499,101 @@ export class Game {
     });
     this.ctx.globalAlpha = 1.0;
 
-    // 5. Sonar
-    this.sonarPulses.forEach(sp => {
-      this.ctx.strokeStyle = `rgba(74, 222, 128, ${sp.life / 1.5})`;
-      this.ctx.lineWidth = 2;
-      this.ctx.beginPath();
-      this.ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
-      this.ctx.stroke();
-
-      this.tanks.slice(1).forEach(enemy => {
-        if (!enemy.alive) return;
-        const d = Math.hypot(enemy.x - sp.x, enemy.y - sp.y);
-        if (Math.abs(d - sp.r) < 35) {
-          this.ctx.fillStyle = enemy.color;
-          this.ctx.beginPath();
-          this.ctx.arc(enemy.x, enemy.y, 12, 0, Math.PI * 2);
-          this.ctx.fill();
-        }
-      });
-    });
-
     this.ctx.restore();
 
-    // 6. Fog of War
+    // 5. Fog of War
     if (this.fogEnabled && this.tanks[0] && this.tanks[0].alive) {
       const p = this.tanks[0];
-      const px = p.x - this.camera.x;
-      const py = p.y - this.camera.y;
+      const px = p.x - camX;
+      const py = p.y - camY;
 
       this.fogCtx.globalCompositeOperation = 'source-over';
-      this.fogCtx.fillStyle = 'rgba(4, 4, 7, 0.96)';
+      this.fogCtx.fillStyle = 'rgba(4, 4, 7, 0.93)';
       this.fogCtx.fillRect(0, 0, w, h);
 
       this.fogCtx.globalCompositeOperation = 'destination-out';
-      const grad = this.fogCtx.createRadialGradient(px, py, 55, px, py, 165);
+      const grad = this.fogCtx.createRadialGradient(px, py, 85, px, py, 215);
       grad.addColorStop(0, 'rgba(0,0,0,1)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       this.fogCtx.fillStyle = grad;
       this.fogCtx.beginPath();
-      this.fogCtx.arc(px, py, 165, 0, Math.PI * 2);
+      this.fogCtx.arc(px, py, 215, 0, Math.PI * 2);
       this.fogCtx.fill();
 
       this.ctx.drawImage(this.fogCanvas, 0, 0);
     }
 
-    // 7. Minimapa
+    // 6. Sonar a detekované cíle (VYKRESLUJE SE NAD MLHOU!)
+    this.ctx.save();
+    this.ctx.translate(-camX, -camY);
+
+    this.sonarPulses.forEach(sp => {
+      const alpha = Math.max(0, sp.life / sp.maxLife);
+      this.ctx.strokeStyle = `rgba(74, 222, 128, ${alpha * 0.85})`;
+      this.ctx.lineWidth = 2;
+      this.ctx.beginPath();
+      this.ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      this.ctx.stroke();
+    });
+
+    this.sonarBlips.forEach(blip => {
+      const alpha = Math.max(0, blip.life / blip.maxLife);
+      this.ctx.save();
+      this.ctx.globalAlpha = alpha;
+      this.ctx.strokeStyle = blip.color;
+      this.ctx.lineWidth = 2;
+      this.ctx.beginPath();
+      this.ctx.arc(blip.x, blip.y, 14 + (1 - alpha) * 10, 0, Math.PI * 2);
+      this.ctx.stroke();
+
+      this.ctx.fillStyle = blip.color;
+      this.ctx.beginPath();
+      this.ctx.arc(blip.x, blip.y, 5, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.restore();
+    });
+
+    // 7. Kompas směrem k vlastní základně (když je hráč mimo ni)
+    const player = this.tanks[0];
+    if (player && player.alive && !player.inOwnBase) {
+      const baseX = (player.baseC + 0.5) * TILE;
+      const baseY = (player.baseR + 0.5) * TILE;
+      const distToBase = Math.hypot(baseX - player.x, baseY - player.y);
+      if (distToBase > 85) {
+        const ang = Math.atan2(baseY - player.y, baseX - player.x);
+        const arrowDist = 34;
+        const ax = player.x + Math.cos(ang) * arrowDist;
+        const ay = player.y + Math.sin(ang) * arrowDist;
+
+        this.ctx.save();
+        this.ctx.translate(ax, ay);
+        this.ctx.rotate(ang);
+        this.ctx.fillStyle = player.energy < 30 ? '#facc15' : '#4ade80';
+        this.ctx.globalAlpha = player.energy < 30 ? 0.95 : 0.65;
+        this.ctx.beginPath();
+        this.ctx.moveTo(6, 0);
+        this.ctx.lineTo(-4, -4);
+        this.ctx.lineTo(-2, 0);
+        this.ctx.lineTo(-4, 4);
+        this.ctx.closePath();
+        this.ctx.fill();
+        this.ctx.restore();
+      }
+    }
+
+    this.ctx.restore();
+
+    // 8. Minimapa
     this.drawMinimap();
   }
 
   drawMinimap() {
-    const mw = 140;
-    const mh = 100;
+    const mw = 154;
+    const mh = 110;
     const mx = this.canvas.width - mw - 12;
     const my = this.canvas.height - mh - 12;
 
-    this.ctx.fillStyle = 'rgba(15, 15, 20, 0.85)';
+    this.ctx.fillStyle = 'rgba(15, 15, 20, 0.9)';
     this.ctx.fillRect(mx - 2, my - 2, mw + 4, mh + 4);
     this.ctx.strokeStyle = '#475569';
     this.ctx.strokeRect(mx - 2, my - 2, mw + 4, mh + 4);
@@ -463,9 +601,19 @@ export class Game {
     this.ctx.drawImage(this.world.canvas, mx, my, mw, mh);
 
     if (this.fogEnabled) {
-      this.ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-      this.ctx.fillRect(mx, my, mw, mh);
+      this.ctx.drawImage(this.world.minimapFogCanvas, mx, my, mw, mh);
     }
+
+    // Zobrazení sonarových kontaktů na minimapě
+    this.sonarBlips.forEach(blip => {
+      const bx = mx + (blip.x / WORLD_W) * mw;
+      const by = my + (blip.y / WORLD_H) * mh;
+      this.ctx.save();
+      this.ctx.globalAlpha = Math.max(0, blip.life / blip.maxLife);
+      this.ctx.fillStyle = blip.color;
+      this.ctx.fillRect(bx - 2.5, by - 2.5, 5, 5);
+      this.ctx.restore();
+    });
 
     this.tanks.forEach(t => {
       if (!t.alive) return;
@@ -473,7 +621,7 @@ export class Game {
       const tx = mx + (t.x / WORLD_W) * mw;
       const ty = my + (t.y / WORLD_H) * mh;
       this.ctx.fillStyle = t.color;
-      this.ctx.fillRect(tx - 2, ty - 2, 4, 4);
+      this.ctx.fillRect(tx - 2.5, ty - 2.5, 5, 5);
     });
   }
 

@@ -11,9 +11,11 @@
 <div id="ui-top">
   <div class="stat-group">
     <span style="color:#4ade80; font-weight:bold;">HRÁČ</span>
-    <div class="bar-wrap"><div id="p-energy" class="bar-fill" style="background:#facc15;"></div></div>
+    <span class="hud-label">E:</span>
+    <div class="bar-wrap"><div id="p-energy" class="bar-fill" style="background:#facc15; width:100%;"></div></div>
     <span id="p-energy-txt">100%</span>
-    <div class="bar-wrap"><div id="p-shield" class="bar-fill" style="background:#38bdf8;"></div></div>
+    <span class="hud-label">Š:</span>
+    <div class="bar-wrap"><div id="p-shield" class="bar-fill" style="background:#38bdf8; width:100%;"></div></div>
     <span id="p-shield-txt">100%</span>
   </div>
 
@@ -24,7 +26,7 @@
   </div>
 
   <div class="stat-group">
-    <button id="btn-diff" class="btn">AI: VETERÁN</button>
+    <button id="btn-diff" class="btn">AI: NORMÁLNÍ</button>
     <button id="btn-fog" class="btn">TMA: ZAP</button>
     <button id="btn-sound" class="btn">ZVUK: ZAP</button>
     <button id="btn-menu" class="btn">MENU</button>
@@ -37,17 +39,19 @@
   <div id="overlay">
     <h1 id="ov-title">TUNNELER</h1>
     <p id="ov-desc">
-      Prokopávej se podzemím, hledej nepřátelské základny a znič soupeře dřív, než ti dojde energie.<br>
-      Vrať se do své <b>zelené základny</b> pro dobití energie i štítů. AI využívá A* navigaci, predikci střelby a akustickou paměť.
+      Prokopávej se podzemím a znič nepřátelské tanky.<br>
+      Ve své <b>zelené základně</b> si kdykoli rychle dobiješ energii i štíty.
     </p>
 
     <div class="diff-selector">
-      <button class="btn diff-btn" data-diff="normal">AI: NORMÁLNÍ</button>
-      <button class="btn diff-btn active" data-diff="veteran">AI: VETERÁN</button>
+      <button class="btn diff-btn" data-diff="easy">AI: LEHKÁ</button>
+      <button class="btn diff-btn active" data-diff="normal">AI: NORMÁLNÍ</button>
+      <button class="btn diff-btn" data-diff="veteran">AI: VETERÁN</button>
       <button class="btn diff-btn" data-diff="ace">AI: ESO</button>
     </div>
 
     <div class="menu-buttons">
+      <button id="btn-resume" class="btn btn-primary" style="display:none;">POKRAČOVAT</button>
       <button id="start-1v1" class="btn btn-primary">1 vs 1 DUEL</button>
       <button id="start-1v3" class="btn btn-primary">1 vs 3 CHAOS</button>
     </div>
@@ -56,7 +60,7 @@
       <span><span class="key">W A S D</span> / <span class="key">Šipky</span> Pohyb a kopání</span>
       <span><span class="key">MEZERNÍK</span> Střelba</span>
       <span><span class="key">E</span> / <span class="key">SHIFT</span> Sonarový puls</span>
-      <span><span class="key">F</span> Přepnout tmu</span>
+      <span><span class="key">F</span> Přepnout tmu &nbsp;|&nbsp; <span class="key">ESC</span> Pauza</span>
     </div>
   </div>
 </div>
